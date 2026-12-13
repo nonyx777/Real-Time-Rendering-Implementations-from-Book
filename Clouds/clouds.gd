@@ -1,4 +1,3 @@
-@tool
 extends Node3D
 
 @onready var directional_light: DirectionalLight3D = $DirectionalLight3D
@@ -13,16 +12,19 @@ const TEXTURE_DEPTH := 64
 const WORKGROUP_SIZE := 8
 
 var rd: RenderingDevice
-var output_texture_rid: RID
-var output_texture: Texture3DRD
+var write_texture_rid: RID
+var write_texture: Texture3DRD
+var read_texture_rid: RID
+var read_texture: Texture3DRD
 var compute_shader: RID
 var compute_pipeline: RID
-var uniform_set: RID
+var uniform_sets: Array[RID] = []
 var params_buffer: RID
 
 var init_gpu_tex_once: int = 0
+var current_set: int = 1
 
-func create_texture() -> void:
+func create_pingpong_textures() -> void:
 	var format := RDTextureFormat.new()
 	format.width = TEXTURE_WIDTH
 	format.height = TEXTURE_HEIGHT
@@ -41,38 +43,44 @@ func create_texture() -> void:
 	var view := RDTextureView.new()
 
 	# Created on the global RenderingDevice, so rendering shaders can use it.
-	output_texture_rid = rd.texture_create(format, view, [])
+	write_texture_rid = rd.texture_create(format, view, [])
+	read_texture_rid = rd.texture_create(format, view, [])
+
+func create_set(p_read_texture_rd: RID, p_write_texture_rd: RID) -> RID:
+	# Small uniform buffer containing the sphere position.
+	params_buffer = rd.uniform_buffer_create(16, PackedFloat32Array([0.0, 0.0, 0.0, 0.0]).to_byte_array())
+
+	var read_texture_uniform := RDUniform.new()
+	read_texture_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
+	read_texture_uniform.binding = 0
+	read_texture_uniform.add_id(p_read_texture_rd)
+	
+	var write_texture_uniform := RDUniform.new()
+	write_texture_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
+	write_texture_uniform.binding = 1
+	write_texture_uniform.add_id(p_write_texture_rd)
+
+	var params_uniform := RDUniform.new()
+	params_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER
+	params_uniform.binding = 2
+	params_uniform.add_id(params_buffer)
+	
+	return rd.uniform_set_create([read_texture_uniform, write_texture_uniform, params_uniform], compute_shader, 0)
 
 func create_compute_resources() -> void:
 	var shader_file: RDShaderFile = load("res://Clouds/compute_hole.glsl")
 	compute_shader = rd.shader_create_from_spirv(shader_file.get_spirv())
 	compute_pipeline = rd.compute_pipeline_create(compute_shader)
-
-	# Small uniform buffer containing the sphere position.
-	params_buffer = rd.uniform_buffer_create(16, PackedFloat32Array([0.0, 0.0, 0.0, 0.0]).to_byte_array())
-
-	var output_uniform := RDUniform.new()
-	output_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
-	output_uniform.binding = 0
-	output_uniform.add_id(output_texture_rid)
-
-	var params_uniform := RDUniform.new()
-	params_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_UNIFORM_BUFFER
-	params_uniform.binding = 1
-	params_uniform.add_id(params_buffer)
-
-	uniform_set = rd.uniform_set_create(
-		[output_uniform, params_uniform],
-		compute_shader,
-		0
-	)
+	
+	uniform_sets.append(create_set(read_texture_rid, write_texture_rid))
+	uniform_sets.append(create_set(write_texture_rid, read_texture_rid))
 
 func assign_texture_to_material() -> void:
 	# Keep the wrapper alive for as long as the material can sample the RID.
-	output_texture = Texture3DRD.new()
-	output_texture.texture_rd_rid = output_texture_rid
+	write_texture = Texture3DRD.new()
+	write_texture.texture_rd_rid = write_texture_rid
 
-	material.set_shader_parameter("hole_texture", output_texture)
+	material.set_shader_parameter("hole_texture", write_texture)
 
 func _ready() -> void:
 	material = volume_container.get_active_material(0)
@@ -83,7 +91,7 @@ func _ready() -> void:
 		push_error("Compute shaders require the Forward+ or Mobile renderer.")
 		return
 
-	create_texture()
+	create_pingpong_textures()
 	create_compute_resources()
 	assign_texture_to_material()
 
@@ -105,7 +113,7 @@ func _process(_delta: float) -> void:
 
 	var compute_list := rd.compute_list_begin()
 	rd.compute_list_bind_compute_pipeline(compute_list, compute_pipeline)
-	rd.compute_list_bind_uniform_set(compute_list, uniform_set, 0)
+	rd.compute_list_bind_uniform_set(compute_list, uniform_sets[0], 0)
 	rd.compute_list_dispatch(
 		compute_list,
 		ceili(TEXTURE_WIDTH / float(WORKGROUP_SIZE)),
@@ -115,6 +123,7 @@ func _process(_delta: float) -> void:
 	rd.compute_list_end()
 	
 	init_gpu_tex_once = 1
+	current_set = 1 - current_set
 
 func _exit_tree() -> void:
 	if rd == null:
@@ -122,12 +131,16 @@ func _exit_tree() -> void:
 
 	# Detach the rendering-server wrapper before freeing its RenderingDevice RID.
 	material.set_shader_parameter("hole_texture", null)
-	output_texture.texture_rd_rid = RID()
-	output_texture = null
+	write_texture.texture_rd_rid = RID()
+	write_texture = null
+	read_texture.texture_rd_rid = RID()
+	read_texture = null
 	RenderingServer.force_sync()
-
-	rd.free_rid(uniform_set)
+	
+	for i in range(uniform_sets.size()):
+		rd.free_rid(uniform_sets[i])
 	rd.free_rid(compute_pipeline)
 	rd.free_rid(compute_shader)
 	rd.free_rid(params_buffer)
-	rd.free_rid(output_texture_rid)
+	rd.free_rid(read_texture_rid)
+	rd.free_rid(write_texture_rid)
