@@ -16,9 +16,12 @@ var write_texture_rid: RID
 var write_texture: Texture3DRD
 var read_texture_rid: RID
 var read_texture: Texture3DRD
-var compute_shader: RID
-var compute_pipeline: RID
-var uniform_sets: Array[RID] = []
+var hole_compute_shader: RID
+var hole_compute_pipeline: RID
+var blur_compute_shader: RID
+var blur_compute_pipeline: RID
+var hole_uniform_sets: Array[RID] = []
+var blur_uniform_sets: Array[RID] = []
 var params_buffer: RID
 
 var init_gpu_tex_once: int = 0
@@ -38,7 +41,7 @@ func create_pingpong_textures() -> void:
 		| RenderingDevice.TEXTURE_USAGE_STORAGE_BIT
 		| RenderingDevice.TEXTURE_USAGE_CAN_UPDATE_BIT
 	)
-	format.format = RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM
+	format.format = RenderingDevice.DATA_FORMAT_R32_SFLOAT
 
 	var view := RDTextureView.new()
 
@@ -46,10 +49,7 @@ func create_pingpong_textures() -> void:
 	write_texture_rid = rd.texture_create(format, view, [])
 	read_texture_rid = rd.texture_create(format, view, [])
 
-func create_set(p_read_texture_rd: RID, p_write_texture_rd: RID) -> RID:
-	# Small uniform buffer containing the sphere position.
-	params_buffer = rd.uniform_buffer_create(16, PackedFloat32Array([0.0, 0.0, 0.0, 0.0]).to_byte_array())
-
+func hole_create_set(p_read_texture_rd: RID, p_write_texture_rd: RID, p_compute_shader) -> RID:
 	var read_texture_uniform := RDUniform.new()
 	read_texture_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
 	read_texture_uniform.binding = 0
@@ -65,15 +65,48 @@ func create_set(p_read_texture_rd: RID, p_write_texture_rd: RID) -> RID:
 	params_uniform.binding = 2
 	params_uniform.add_id(params_buffer)
 	
-	return rd.uniform_set_create([read_texture_uniform, write_texture_uniform, params_uniform], compute_shader, 0)
+	return rd.uniform_set_create([read_texture_uniform, write_texture_uniform, params_uniform], p_compute_shader, 0)
+
+func blur_create_set(p_read_texture_rd: RID, p_write_texture_rd: RID, p_compute_shader) -> RID:
+	var read_texture_uniform := RDUniform.new()
+	read_texture_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
+	read_texture_uniform.binding = 0
+	read_texture_uniform.add_id(p_read_texture_rd)
+	
+	var write_texture_uniform := RDUniform.new()
+	write_texture_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
+	write_texture_uniform.binding = 1
+	write_texture_uniform.add_id(p_write_texture_rd)
+	
+	return rd.uniform_set_create([read_texture_uniform, write_texture_uniform], p_compute_shader, 0)
 
 func create_compute_resources() -> void:
-	var shader_file: RDShaderFile = load("res://Clouds/compute_hole.glsl")
-	compute_shader = rd.shader_create_from_spirv(shader_file.get_spirv())
-	compute_pipeline = rd.compute_pipeline_create(compute_shader)
+	var hole_shader_file: RDShaderFile = load("res://Clouds/compute_hole.glsl")
+	hole_compute_shader = rd.shader_create_from_spirv(hole_shader_file.get_spirv())
+	hole_compute_pipeline = rd.compute_pipeline_create(hole_compute_shader)
 	
-	uniform_sets.append(create_set(read_texture_rid, write_texture_rid))
-	uniform_sets.append(create_set(write_texture_rid, read_texture_rid))
+	var blur_shader_file: RDShaderFile = load("res://Clouds/compute_blur.glsl")
+	blur_compute_shader = rd.shader_create_from_spirv(blur_shader_file.get_spirv())
+	blur_compute_pipeline = rd.compute_pipeline_create(blur_compute_shader)
+	
+	# Small uniform buffer containing the sphere position.
+	params_buffer = rd.uniform_buffer_create(16, PackedFloat32Array([0.0, 0.0, 0.0, 0.0]).to_byte_array())
+	
+	var read_texture_uniform := RDUniform.new()
+	read_texture_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
+	read_texture_uniform.binding = 0
+	read_texture_uniform.add_id(read_texture_rid)
+	
+	var write_texture_uniform := RDUniform.new()
+	write_texture_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
+	write_texture_uniform.binding = 1
+	write_texture_uniform.add_id(write_texture_rid)
+	
+	hole_uniform_sets.append(hole_create_set(read_texture_rid, write_texture_rid, hole_compute_shader))
+	hole_uniform_sets.append(hole_create_set(write_texture_rid, read_texture_rid, hole_compute_shader))
+	
+	blur_uniform_sets.append(blur_create_set(write_texture_rid, read_texture_rid, blur_compute_shader))
+	blur_uniform_sets.append(blur_create_set(read_texture_rid, write_texture_rid, blur_compute_shader))
 
 func assign_texture_to_material() -> void:
 	# Keep the wrapper alive for as long as the material can sample the RID.
@@ -112,14 +145,26 @@ func _process(_delta: float) -> void:
 	)
 
 	var compute_list := rd.compute_list_begin()
-	rd.compute_list_bind_compute_pipeline(compute_list, compute_pipeline)
-	rd.compute_list_bind_uniform_set(compute_list, uniform_sets[0], 0)
+	
+	rd.compute_list_bind_compute_pipeline(compute_list, hole_compute_pipeline)
+	rd.compute_list_bind_uniform_set(compute_list, hole_uniform_sets[current_set], 0)
 	rd.compute_list_dispatch(
 		compute_list,
 		ceili(TEXTURE_WIDTH / float(WORKGROUP_SIZE)),
 		ceili(TEXTURE_HEIGHT / float(WORKGROUP_SIZE)),
 		ceili(TEXTURE_DEPTH / float(WORKGROUP_SIZE))
 	)
+	rd.compute_list_add_barrier(compute_list)
+	
+	rd.compute_list_bind_compute_pipeline(compute_list, blur_compute_pipeline)
+	rd.compute_list_bind_uniform_set(compute_list, blur_uniform_sets[current_set], 0)
+	rd.compute_list_dispatch(
+		compute_list,
+		ceili(TEXTURE_WIDTH / float(WORKGROUP_SIZE)),
+		ceili(TEXTURE_HEIGHT / float(WORKGROUP_SIZE)),
+		ceili(TEXTURE_DEPTH / float(WORKGROUP_SIZE))
+	)
+	
 	rd.compute_list_end()
 	
 	init_gpu_tex_once = 1
@@ -137,10 +182,14 @@ func _exit_tree() -> void:
 	read_texture = null
 	RenderingServer.force_sync()
 	
-	for i in range(uniform_sets.size()):
-		rd.free_rid(uniform_sets[i])
-	rd.free_rid(compute_pipeline)
-	rd.free_rid(compute_shader)
+	for i in range(blur_uniform_sets.size()):
+		rd.free_rid(blur_uniform_sets[i])
+	rd.free_rid(blur_compute_pipeline)
+	rd.free_rid(blur_compute_shader)
+	for i in range(hole_uniform_sets.size()):
+		rd.free_rid(hole_uniform_sets[i])
+	rd.free_rid(hole_compute_pipeline)
+	rd.free_rid(hole_compute_shader)
 	rd.free_rid(params_buffer)
 	rd.free_rid(read_texture_rid)
 	rd.free_rid(write_texture_rid)

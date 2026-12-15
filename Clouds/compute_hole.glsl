@@ -5,8 +5,8 @@
 // 8 * 8 * 8 = 512 invocations, below Vulkan's commonly supported
 // maxComputeWorkGroupInvocations limit of 1024.
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 8) in;
-layout(set = 0, binding = 0, rgba8) uniform restrict readonly image3D input_image;
-layout(set = 0, binding = 1, rgba8) uniform restrict writeonly image3D output_image;
+layout(set = 0, binding = 0, r32f) uniform restrict readonly image3D input_image;
+layout(set = 0, binding = 1, r32f) uniform restrict writeonly image3D output_image;
 layout(set = 0, binding = 2) uniform Params {
     float x_position;
     float y_position;
@@ -15,7 +15,7 @@ layout(set = 0, binding = 2) uniform Params {
 } params;
 
 void main() {
-    ivec3 size = imageSize(output_image);
+    ivec3 size = imageSize(input_image);
     ivec3 pixel = ivec3(gl_GlobalInvocationID.xyz);
 
     if (any(greaterThanEqual(pixel, size))){
