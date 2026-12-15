@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://kbkyd0n6hlk4"
+path="res://.godot/imported/compute_blur.glsl-d0bf4e99f627243f805c4e1cf924ba2c.res"
+
+[deps]
+
+source_file="res://Clouds/compute_blur.glsl"
+dest_files=["res://.godot/imported/compute_blur.glsl-d0bf4e99f627243f805c4e1cf924ba2c.res"]
+
+[params]
+
