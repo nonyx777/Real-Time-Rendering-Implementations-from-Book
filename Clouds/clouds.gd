@@ -27,6 +27,9 @@ var params_buffer: RID
 var init_gpu_tex_once: int = 0
 var current_set: int = 1
 
+var sphere_position: Vector3 = Vector3(0, 1, 0)
+var sphere_speed: float = 0.4
+
 func create_pingpong_textures() -> void:
 	var read_write_format := RDTextureFormat.new()
 	read_write_format.width = TEXTURE_WIDTH
@@ -109,7 +112,7 @@ func create_compute_resources() -> void:
 	blur_compute_pipeline = rd.compute_pipeline_create(blur_compute_shader)
 	
 	# Small uniform buffer containing the sphere position.
-	params_buffer = rd.uniform_buffer_create(16, PackedFloat32Array([0.0, 0.0, 0.0, 0.0]).to_byte_array())
+	params_buffer = rd.uniform_buffer_create(16, PackedFloat32Array([sphere_position.x, sphere_position.y, sphere_position.z, 0.0]).to_byte_array())
 	
 	hole_uniform_sets.append(hole_create_set(read_texture_rid, write_texture_rid))
 	hole_uniform_sets.append(hole_create_set(write_texture_rid, read_texture_rid))
@@ -137,7 +140,7 @@ func _ready() -> void:
 	create_compute_resources()
 	assign_texture_to_material()
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	var light_direction: Vector3 = directional_light.transform.basis.z
 	if light_direction != prev_light_direction:
 		material.set_shader_parameter("light_direction", light_direction)
@@ -150,7 +153,7 @@ func _process(_delta: float) -> void:
 		params_buffer,
 		0,
 		16,
-		PackedFloat32Array([0.0, 0.0, 0.0, init_gpu_tex_once]).to_byte_array()
+		PackedFloat32Array([sphere_position.x, sphere_position.y, sphere_position.z, init_gpu_tex_once]).to_byte_array()
 	)
 
 	var compute_list := rd.compute_list_begin()
@@ -188,6 +191,8 @@ func _process(_delta: float) -> void:
 	
 	init_gpu_tex_once = 1
 	current_set = 1 - current_set
+	
+	sphere_position -= Vector3.UP * sphere_speed * delta
 
 func _exit_tree() -> void:
 	if rd == null:
