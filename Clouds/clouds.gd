@@ -13,9 +13,9 @@ const WORKGROUP_SIZE := 8
 
 var rd: RenderingDevice
 var write_texture_rid: RID
-var write_texture: Texture3DRD
 var read_texture_rid: RID
-var read_texture: Texture3DRD
+var display_texture_rid: RID
+var display_texture: Texture3DRD
 var hole_compute_shader: RID
 var hole_compute_pipeline: RID
 var blur_compute_shader: RID
@@ -28,26 +28,45 @@ var init_gpu_tex_once: int = 0
 var current_set: int = 1
 
 func create_pingpong_textures() -> void:
-	var format := RDTextureFormat.new()
-	format.width = TEXTURE_WIDTH
-	format.height = TEXTURE_HEIGHT
-	format.depth = TEXTURE_DEPTH
-	format.array_layers = 1
-	format.mipmaps = 1
-	format.texture_type = RenderingDevice.TEXTURE_TYPE_3D
-	format.samples = RenderingDevice.TEXTURE_SAMPLES_1
-	format.usage_bits = (
+	var read_write_format := RDTextureFormat.new()
+	read_write_format.width = TEXTURE_WIDTH
+	read_write_format.height = TEXTURE_HEIGHT
+	read_write_format.depth = TEXTURE_DEPTH
+	read_write_format.array_layers = 1
+	read_write_format.mipmaps = 1
+	read_write_format.texture_type = RenderingDevice.TEXTURE_TYPE_3D
+	read_write_format.samples = RenderingDevice.TEXTURE_SAMPLES_1
+	read_write_format.usage_bits = (
 		RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT
 		| RenderingDevice.TEXTURE_USAGE_STORAGE_BIT
 		| RenderingDevice.TEXTURE_USAGE_CAN_UPDATE_BIT
+		| RenderingDevice.TEXTURE_USAGE_CAN_COPY_FROM_BIT
 	)
-	format.format = RenderingDevice.DATA_FORMAT_R32_SFLOAT
+	read_write_format.format = RenderingDevice.DATA_FORMAT_R32_SFLOAT
 
 	var view := RDTextureView.new()
 
 	# Created on the global RenderingDevice, so rendering shaders can use it.
-	write_texture_rid = rd.texture_create(format, view, [])
-	read_texture_rid = rd.texture_create(format, view, [])
+	write_texture_rid = rd.texture_create(read_write_format, view, [])
+	read_texture_rid = rd.texture_create(read_write_format, view, [])
+	
+	# Display: sampling only plus copy-to.
+	var display_format := RDTextureFormat.new()
+	display_format.width = TEXTURE_WIDTH
+	display_format.height = TEXTURE_HEIGHT
+	display_format.depth = TEXTURE_DEPTH
+	display_format.array_layers = 1
+	display_format.mipmaps = 1
+	display_format.texture_type = RenderingDevice.TEXTURE_TYPE_3D
+	display_format.samples = RenderingDevice.TEXTURE_SAMPLES_1
+	display_format.usage_bits = (
+		RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT
+		| RenderingDevice.TEXTURE_USAGE_CAN_COPY_TO_BIT
+		)
+	display_format.format = RenderingDevice.DATA_FORMAT_R32_SFLOAT
+	display_texture_rid = rd.texture_create(display_format, view, [])
+	
+	
 
 func hole_create_set(p_read_texture_rd: RID, p_write_texture_rd: RID, p_compute_shader) -> RID:
 	var read_texture_uniform := RDUniform.new()
@@ -92,16 +111,6 @@ func create_compute_resources() -> void:
 	# Small uniform buffer containing the sphere position.
 	params_buffer = rd.uniform_buffer_create(16, PackedFloat32Array([0.0, 0.0, 0.0, 0.0]).to_byte_array())
 	
-	var read_texture_uniform := RDUniform.new()
-	read_texture_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
-	read_texture_uniform.binding = 0
-	read_texture_uniform.add_id(read_texture_rid)
-	
-	var write_texture_uniform := RDUniform.new()
-	write_texture_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
-	write_texture_uniform.binding = 1
-	write_texture_uniform.add_id(write_texture_rid)
-	
 	hole_uniform_sets.append(hole_create_set(read_texture_rid, write_texture_rid, hole_compute_shader))
 	hole_uniform_sets.append(hole_create_set(write_texture_rid, read_texture_rid, hole_compute_shader))
 	
@@ -110,10 +119,10 @@ func create_compute_resources() -> void:
 
 func assign_texture_to_material() -> void:
 	# Keep the wrapper alive for as long as the material can sample the RID.
-	write_texture = Texture3DRD.new()
-	write_texture.texture_rd_rid = write_texture_rid
+	display_texture = Texture3DRD.new()
+	display_texture.texture_rd_rid = display_texture_rid
 
-	material.set_shader_parameter("hole_texture", write_texture)
+	material.set_shader_parameter("hole_texture", display_texture)
 
 func _ready() -> void:
 	material = volume_container.get_active_material(0)
@@ -167,6 +176,16 @@ func _process(_delta: float) -> void:
 	
 	rd.compute_list_end()
 	
+	var result_rid: RID = write_texture_rid if current_set == 1 else read_texture_rid
+	rd.texture_copy(
+		result_rid,
+		display_texture_rid,
+		Vector3.ZERO,
+		Vector3.ZERO,
+		Vector3(TEXTURE_WIDTH, TEXTURE_HEIGHT, TEXTURE_DEPTH),
+		0, 0, 0, 0
+	)
+	
 	init_gpu_tex_once = 1
 	current_set = 1 - current_set
 
@@ -176,10 +195,8 @@ func _exit_tree() -> void:
 
 	# Detach the rendering-server wrapper before freeing its RenderingDevice RID.
 	material.set_shader_parameter("hole_texture", null)
-	write_texture.texture_rd_rid = RID()
-	write_texture = null
-	read_texture.texture_rd_rid = RID()
-	read_texture = null
+	display_texture.texture_rd_rid = RID()
+	display_texture = null
 	RenderingServer.force_sync()
 	
 	for i in range(blur_uniform_sets.size()):
@@ -193,3 +210,4 @@ func _exit_tree() -> void:
 	rd.free_rid(params_buffer)
 	rd.free_rid(read_texture_rid)
 	rd.free_rid(write_texture_rid)
+	rd.free_rid(display_texture_rid)
