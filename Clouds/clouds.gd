@@ -68,7 +68,7 @@ func create_pingpong_textures() -> void:
 	
 	
 
-func hole_create_set(p_read_texture_rd: RID, p_write_texture_rd: RID, p_compute_shader) -> RID:
+func hole_create_set(p_read_texture_rd: RID, p_write_texture_rd: RID) -> RID:
 	var read_texture_uniform := RDUniform.new()
 	read_texture_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
 	read_texture_uniform.binding = 0
@@ -84,9 +84,9 @@ func hole_create_set(p_read_texture_rd: RID, p_write_texture_rd: RID, p_compute_
 	params_uniform.binding = 2
 	params_uniform.add_id(params_buffer)
 	
-	return rd.uniform_set_create([read_texture_uniform, write_texture_uniform, params_uniform], p_compute_shader, 0)
+	return rd.uniform_set_create([read_texture_uniform, write_texture_uniform, params_uniform], hole_compute_shader, 0)
 
-func blur_create_set(p_read_texture_rd: RID, p_write_texture_rd: RID, p_compute_shader) -> RID:
+func blur_create_set(p_read_texture_rd: RID, p_write_texture_rd: RID) -> RID:
 	var read_texture_uniform := RDUniform.new()
 	read_texture_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
 	read_texture_uniform.binding = 0
@@ -97,7 +97,7 @@ func blur_create_set(p_read_texture_rd: RID, p_write_texture_rd: RID, p_compute_
 	write_texture_uniform.binding = 1
 	write_texture_uniform.add_id(p_write_texture_rd)
 	
-	return rd.uniform_set_create([read_texture_uniform, write_texture_uniform], p_compute_shader, 0)
+	return rd.uniform_set_create([read_texture_uniform, write_texture_uniform], blur_compute_shader, 0)
 
 func create_compute_resources() -> void:
 	var hole_shader_file: RDShaderFile = load("res://Clouds/compute_hole.glsl")
@@ -111,11 +111,11 @@ func create_compute_resources() -> void:
 	# Small uniform buffer containing the sphere position.
 	params_buffer = rd.uniform_buffer_create(16, PackedFloat32Array([0.0, 0.0, 0.0, 0.0]).to_byte_array())
 	
-	hole_uniform_sets.append(hole_create_set(read_texture_rid, write_texture_rid, hole_compute_shader))
-	hole_uniform_sets.append(hole_create_set(write_texture_rid, read_texture_rid, hole_compute_shader))
+	hole_uniform_sets.append(hole_create_set(read_texture_rid, write_texture_rid))
+	hole_uniform_sets.append(hole_create_set(write_texture_rid, read_texture_rid))
 	
-	blur_uniform_sets.append(blur_create_set(write_texture_rid, read_texture_rid, blur_compute_shader))
-	blur_uniform_sets.append(blur_create_set(read_texture_rid, write_texture_rid, blur_compute_shader))
+	blur_uniform_sets.append(blur_create_set(write_texture_rid, read_texture_rid))
+	blur_uniform_sets.append(blur_create_set(read_texture_rid, write_texture_rid))
 
 func assign_texture_to_material() -> void:
 	# Keep the wrapper alive for as long as the material can sample the RID.
