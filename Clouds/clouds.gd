@@ -1,3 +1,4 @@
+@tool
 extends Node3D
 
 @onready var directional_light: DirectionalLight3D = $DirectionalLight3D
@@ -192,7 +193,7 @@ func _process(delta: float) -> void:
 	init_gpu_tex_once = 1
 	current_set = 1 - current_set
 	
-	sphere_position -= Vector3.UP * sphere_speed * delta
+	#sphere_position -= Vector3.UP * sphere_speed * delta
 
 func _exit_tree() -> void:
 	if rd == null:

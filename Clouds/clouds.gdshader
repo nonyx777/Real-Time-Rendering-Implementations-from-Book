@@ -5,17 +5,17 @@ render_mode unshaded;
 #define NUM_LIGHT_STEPS 6
 #define LIGHT_STEP_SIZE 0.05
 
-uniform sampler3D base_tex: source_color, repeat_disable;
+uniform sampler3D base_tex: repeat_disable;
 uniform vec3 color_light: source_color;
 uniform vec3 color_shadow: source_color;
 uniform vec3 light_direction;
 
-uniform sampler3D hole_texture: source_color, repeat_disable;
+uniform sampler3D hole_texture: repeat_disable;
+uniform sampler3D noise_texture: repeat_enable;
 
 vec3 ray_marching(
 	vec3 ray_origin,
 	vec3 ray_direction,
-	vec3 offset,
 	vec3 light_dir,
 	float darkness,
 	float transmittance,
@@ -28,12 +28,12 @@ vec3 ray_marching(
 	float final_light = 0.0;
 	
 	//ray entry and exit..................................
-	float x_min = -0.5;
-	float y_min = -0.5;
-	float z_min = -0.5;
-	float x_max = 0.5;
-	float y_max = 0.5;
-	float z_max = 0.5;
+	float x_min = -1.5;
+	float y_min = -0.15;
+	float z_min = -1.5;
+	float x_max = 1.5;
+	float y_max = 0.15;
+	float z_max = 1.5;
 	
 	vec3 xyz_min = vec3(x_min, y_min, z_min);
 	vec3 t_xyz1 = (xyz_min - ray_origin) / ray_direction;
@@ -52,8 +52,8 @@ vec3 ray_marching(
 	for (int i = 0; t_current < t_exit; i++)
 	{
 		ray_origin += (ray_direction * STEP_SIZE);
-		vec3 sampled_position = ray_origin + offset;
-		float sample_density = texture(base_tex, sampled_position).r;
+		vec3 sampled_position = ray_origin / 3.0;
+		float sample_density = texture(noise_texture, sampled_position).r;
 		float sample_mask = texture(hole_texture, sampled_position).r;
 		density += sample_density * sample_mask;
 
@@ -62,7 +62,7 @@ vec3 ray_marching(
 		for (int j = 0; j < NUM_LIGHT_STEPS; j++)
 		{
 			light_ray_origin += (light_dir * LIGHT_STEP_SIZE);
-			float light_density = texture(base_tex, light_ray_origin).r;
+			float light_density = texture(noise_texture, light_ray_origin).r;
 			float light_mask = texture(hole_texture, light_ray_origin).r;
 			light_accumulation += light_density * light_mask;
 		}
@@ -87,8 +87,6 @@ void vertex() {
 void fragment() {
 	vec3 ray_origin_ws = (INV_VIEW_MATRIX * vec4(VERTEX.xyz, 1.0)).xyz;
 	vec3 ray_direction = normalize(ray_origin_ws - CAMERA_POSITION_WORLD);
-	vec4 transform = (MODEL_MATRIX * vec4(0.0, 0.0, 0.0, 1.0));
-	vec3 offset = (vec4(0.5, 0.5, 0.5, 0.0) - transform).xyz;
 
 	const float darkness = 0.19;
 	const float transmittance = 1.0;
@@ -97,7 +95,6 @@ void fragment() {
 	vec3 render = ray_marching(
 		ray_origin_ws,
 		ray_direction,
-		offset,
 		light_direction,
 		darkness,
 		transmittance,

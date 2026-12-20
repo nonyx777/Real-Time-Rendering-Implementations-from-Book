@@ -6,6 +6,20 @@
 
 [sub_resource type="Texture3DRD" id="Texture3DRD_7bi4k"]
 
+[sub_resource type="Gradient" id="Gradient_7bi4k"]
+offsets = PackedFloat32Array(0.46589717, 0.7848898, 0.82161593)
+colors = PackedColorArray(0, 0, 0, 1, 0.9764012, 0.9764012, 0.9764012, 1, 1, 1, 1, 1)
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_3t1v7"]
+seed = 15
+frequency = 0.0292
+fractal_lacunarity = 2.55
+
+[sub_resource type="NoiseTexture3D" id="NoiseTexture3D_7laly"]
+noise = SubResource("FastNoiseLite_3t1v7")
+color_ramp = SubResource("Gradient_7bi4k")
+seamless = true
+
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_1fgmn"]
 render_priority = 0
 shader = ExtResource("1_hmje7")
@@ -14,6 +28,7 @@ shader_parameter/color_light = Color(0.9955804, 0.99558026, 0.99558026, 1)
 shader_parameter/color_shadow = Color(0, 0, 0, 1)
 shader_parameter/light_direction = Vector3(-0.97588533, 0.21822566, 0.005061443)
 shader_parameter/hole_texture = SubResource("Texture3DRD_7bi4k")
+shader_parameter/noise_texture = SubResource("NoiseTexture3D_7laly")
 
 [sub_resource type="BoxMesh" id="BoxMesh_qbxgd"]
 
@@ -24,6 +39,7 @@ script = ExtResource("1_kt4y7")
 transform = Transform3D(0.21822846, -0.0049394527, -0.97588533, 0.9758978, 0.0011045508, 0.21822566, 3.143761e-11, -0.9999872, 0.005061443, 0, 0, 0)
 
 [node name="volume_container" type="MeshInstance3D" parent="." unique_id=170802496]
+transform = Transform3D(3, 0, 0, 0, 0.3, 0, 0, 0, 3, 0, 0, 0)
 material_override = SubResource("ShaderMaterial_1fgmn")
 mesh = SubResource("BoxMesh_qbxgd")
 
