@@ -4,6 +4,7 @@ render_mode unshaded;
 #define STEP_SIZE 0.01
 #define NUM_LIGHT_STEPS 6
 #define LIGHT_STEP_SIZE 0.05
+#define MAX_LIGHT_DISTANCE 0.6
 
 uniform sampler3D base_tex: repeat_disable;
 uniform vec3 color_light: source_color;
@@ -12,6 +13,17 @@ uniform vec3 light_direction;
 
 uniform sampler3D hole_texture: repeat_disable;
 uniform sampler3D noise_texture: repeat_enable;
+
+const vec3 BOX_MIN = vec3(-1.5, -0.15, -1.5);
+const vec3 BOX_MAX = vec3(1.5, 0.15, 1.5);
+
+vec2 intersect_box(vec3 origin, vec3 dir) {
+	vec3 t1 = (BOX_MIN - origin) / dir;
+	vec3 t2 = (BOX_MAX - origin) / dir;
+	vec3 lo = min(t1, t2);
+	vec3 hi = max(t1, t2);
+	return vec2(max(lo.x, max(lo.y, lo.z)), min(hi.x, min(hi.y, hi.z)));
+}
 
 vec3 ray_marching(
 	vec3 ray_origin,
@@ -48,8 +60,7 @@ vec3 ray_marching(
 	
 	//.......................................................
 	
-	float t_current = t_enter;
-	for (int i = 0; t_current < t_exit; i++)
+	for (float t_current = max(t_enter, 0); t_current < t_exit; t_current += STEP_SIZE)
 	{
 		ray_origin += (ray_direction * STEP_SIZE);
 		vec3 sampled_position = ray_origin / 3.0;
@@ -57,22 +68,23 @@ vec3 ray_marching(
 		float sample_mask = texture(hole_texture, sampled_position).r;
 		density += sample_density * sample_mask;
 
-		vec3 light_ray_origin = sampled_position;
+		//vec3 light_ray_origin = sampled_position;
 		light_accumulation = 0.0;
+		
+		float dist = clamp(intersect_box(sampled_position, light_dir).y, 0.0, MAX_LIGHT_DISTANCE);
+		float light_step = dist / float(NUM_LIGHT_STEPS);
 		for (int j = 0; j < NUM_LIGHT_STEPS; j++)
 		{
-			light_ray_origin += (light_dir * LIGHT_STEP_SIZE);
+			vec3 light_ray_origin = sampled_position + (light_dir * light_step) * (float(j) + 0.5);
 			float light_density = texture(noise_texture, light_ray_origin).r;
 			float light_mask = texture(hole_texture, light_ray_origin).r;
-			light_accumulation += light_density * light_mask;
+			light_accumulation += light_density * light_step; //* light_mask;
 		}
 
 		float light_transmission = exp(-light_accumulation);
 		float shadow = darkness * light_transmission * (1.0 - darkness);
 		final_light += density * transmittance * shadow;
 		transmittance *= exp(-density * light_absorb);
-		
-		t_current += STEP_SIZE;
 	}
 
 	transmission = exp(-density);

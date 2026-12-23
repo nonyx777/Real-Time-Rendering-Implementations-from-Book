@@ -16,6 +16,9 @@ frequency = 0.0292
 fractal_lacunarity = 2.55
 
 [sub_resource type="NoiseTexture3D" id="NoiseTexture3D_7laly"]
+width = 128
+height = 128
+depth = 128
 noise = SubResource("FastNoiseLite_3t1v7")
 color_ramp = SubResource("Gradient_7bi4k")
 seamless = true
