@@ -32,6 +32,7 @@ shader_parameter/color_shadow = Color(0, 0, 0, 1)
 shader_parameter/light_direction = Vector3(-0.97588533, 0.21822566, 0.005061443)
 shader_parameter/hole_texture = SubResource("Texture3DRD_7bi4k")
 shader_parameter/noise_texture = SubResource("NoiseTexture3D_7laly")
+shader_parameter/density_scale = 20.0
 
 [sub_resource type="BoxMesh" id="BoxMesh_qbxgd"]
 

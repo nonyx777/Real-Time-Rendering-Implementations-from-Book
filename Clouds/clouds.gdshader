@@ -3,7 +3,6 @@ render_mode unshaded;
 
 #define STEP_SIZE 0.01
 #define NUM_LIGHT_STEPS 6
-#define LIGHT_STEP_SIZE 0.05
 #define MAX_LIGHT_DISTANCE 0.6
 
 uniform sampler3D base_tex: repeat_disable;
@@ -17,6 +16,8 @@ uniform sampler3D noise_texture: repeat_enable;
 const vec3 BOX_MIN = vec3(-1.5, -0.15, -1.5);
 const vec3 BOX_MAX = vec3(1.5, 0.15, 1.5);
 
+uniform float density_scale = 40.0;
+
 vec2 intersect_box(vec3 origin, vec3 dir) {
 	vec3 t1 = (BOX_MIN - origin) / dir;
 	vec3 t2 = (BOX_MAX - origin) / dir;
@@ -25,7 +26,7 @@ vec2 intersect_box(vec3 origin, vec3 dir) {
 	return vec2(max(lo.x, max(lo.y, lo.z)), min(hi.x, min(hi.y, hi.z)));
 }
 
-vec3 ray_marching(
+vec2 ray_marching(
 	vec3 ray_origin,
 	vec3 ray_direction,
 	vec3 light_dir,
@@ -34,8 +35,6 @@ vec3 ray_marching(
 	float light_absorb
 	)
 {
-	float density = 0.0;
-	float transmission = 0.0;
 	float light_accumulation = 0.0;
 	float final_light = 0.0;
 	
@@ -62,34 +61,38 @@ vec3 ray_marching(
 	
 	for (float t_current = max(t_enter, 0); t_current < t_exit; t_current += STEP_SIZE)
 	{
-		ray_origin += (ray_direction * STEP_SIZE);
-		vec3 sampled_position = ray_origin / 3.0;
-		float sample_density = texture(noise_texture, sampled_position).r;
-		float sample_mask = texture(hole_texture, sampled_position).r;
-		density += sample_density * sample_mask;
-
-		//vec3 light_ray_origin = sampled_position;
-		light_accumulation = 0.0;
+		vec3 sampled_position_ws = ray_origin;
+		vec3 sampled_position_ts = ray_origin / 3.0;
+		float sample_density = texture(noise_texture, sampled_position_ts).r;
+		//float sample_mask = texture(hole_texture, sampled_position_ts).r;
+		float density = sample_density * density_scale;
 		
-		float dist = clamp(intersect_box(sampled_position, light_dir).y, 0.0, MAX_LIGHT_DISTANCE);
+		float step_transmittance = exp(-density * light_absorb * STEP_SIZE);
+		
+		float dist = clamp(intersect_box(sampled_position_ws, light_dir).y, 0.0, MAX_LIGHT_DISTANCE);
 		float light_step = dist / float(NUM_LIGHT_STEPS);
+		light_accumulation = 0.0;
 		for (int j = 0; j < NUM_LIGHT_STEPS; j++)
 		{
-			vec3 light_ray_origin = sampled_position + (light_dir * light_step) * (float(j) + 0.5);
-			float light_density = texture(noise_texture, light_ray_origin).r;
-			float light_mask = texture(hole_texture, light_ray_origin).r;
-			light_accumulation += light_density * light_step; //* light_mask;
+			vec3 light_ray_origin_ts = (sampled_position_ws + (light_dir * light_step) * (float(j) + 0.5)) / 3.0;
+			float light_density = texture(noise_texture, light_ray_origin_ts).r * density_scale;
+			//float light_mask = texture(hole_texture, light_ray_origin_ts).r;
+			light_accumulation += light_density * light_step;
 		}
 
 		float light_transmission = exp(-light_accumulation);
-		float shadow = darkness * light_transmission * (1.0 - darkness);
-		final_light += density * transmittance * shadow;
-		transmittance *= exp(-density * light_absorb);
+		float shadow = mix(darkness, 1.0, light_transmission);
+		final_light += transmittance * (1.0 - step_transmittance) * shadow;
+		transmittance *= step_transmittance;
+		
+		if (transmittance < 0.01){
+			break;
+		}
+		
+		ray_origin += (ray_direction * STEP_SIZE);
 	}
 
-	transmission = exp(-density);
-
-	return vec3(final_light, transmission, transmittance);
+	return vec2(final_light, transmittance);
 }
 
 void vertex() {
@@ -102,20 +105,20 @@ void fragment() {
 
 	const float darkness = 0.19;
 	const float transmittance = 1.0;
-	const float light_absorb = 0.3;
+	const float light_absorb = 1.0;
 
-	vec3 render = ray_marching(
+	vec2 render = ray_marching(
 		ray_origin_ws,
 		ray_direction,
-		light_direction,
+		normalize(light_direction),
 		darkness,
 		transmittance,
 		light_absorb
 	);
 
-	float gradient = clamp(render.x, 0.0, 1.0);
-	vec3 albedo = mix(color_shadow, color_light, gradient);
 	float alpha = (1.0 - render.y);
+	float gradient = clamp(render.x / max(alpha, 0.001), 0.0, 1.0);
+	vec3 albedo = mix(color_shadow, color_light, gradient);
 
 	ALBEDO = albedo;
 	ALPHA = alpha;
